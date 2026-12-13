@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry of Super Admin accounts with master authority.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Verified Google account email of the admin" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Operator/Owner profile with RBAC flags and bound device metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "STAFF", "AGENT"] },
+        "canTransact": { "type": "boolean" },
+        "accountLocked": { "type": "boolean" },
+        "boundDeviceId": { "type": "string" },
+        "boundDeviceName": { "type": "string" },
+        "lastIpLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "canTransact", "accountLocked", "boundDeviceId", "boundDeviceName", "lastIpLabel", "createdAt", "updatedAt"]
+    },
+    "SecurityConfig": {
+      "title": "SecurityConfig",
+      "description": "Owner-controlled operational security toggles, kill switch, and rate limit parameters.",
+      "type": "object",
+      "properties": {
+        "configType": { "type": "string", "enum": ["SECURITY"] },
+        "ownerEmail": { "type": "string" },
+        "killSwitchActive": { "type": "boolean" },
+        "apiGatewayPaused": { "type": "boolean" },
+        "ownerOnlyMode": { "type": "boolean" },
+        "requireTwoFactor": { "type": "boolean" },
+        "highValueThresholdPaise": { "type": "integer" },
+        "rateLimitPerMinute": { "type": "integer" },
+        "ipWhitelist": { "type": "array" },
+        "gatewayMode": { "type": "string", "enum": ["SANDBOX", "LIVE_HTTPS"] },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configType", "ownerEmail", "killSwitchActive", "apiGatewayPaused", "ownerOnlyMode", "requireTwoFactor", "highValueThresholdPaise", "rateLimitPerMinute", "ipWhitelist", "gatewayMode", "updatedBy", "updatedAt"]
+    },
+    "OwnerVaultSecrets": {
+      "title": "OwnerVaultSecrets",
+      "description": "Owner-only security vault holding salted PIN hash, TOTP secret, and live HTTPS gateway URL.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "pinSalt": { "type": "string" },
+        "pinHash": { "type": "string" },
+        "totpBase32": { "type": "string" },
+        "liveGatewayUrl": { "type": "string" },
+        "webhookCallbackUrl": { "type": "string" },
+        "gatewayProviderName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "pinSalt", "pinHash", "totpBase32", "liveGatewayUrl", "webhookCallbackUrl", "gatewayProviderName", "updatedAt"]
+    },
+    "CommissionRule": {
+      "title": "CommissionRule",
+      "description": "Owner-defined commission and fee rules per service category.",
+      "type": "object",
+      "properties": {
+        "serviceCategory": { "type": "string", "enum": ["MOBILE_PREPAID", "MOBILE_POSTPAID", "DTH", "FASTAG", "ELECTRICITY_BBPS", "UTILITY_BILL"] },
+        "commissionPercent": { "type": "number" },
+        "flatFeePaise": { "type": "integer" },
+        "minAmountPaise": { "type": "integer" },
+        "maxAmountPaise": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceCategory", "commissionPercent", "flatFeePaise", "minAmountPaise", "maxAmountPaise", "active", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Atomic ledger wallet storing balance in integer paise.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "balancePaise": { "type": "integer" },
+        "totalCreditedPaise": { "type": "integer" },
+        "totalDebitedPaise": { "type": "integer" },
+        "walletFrozen": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balancePaise", "totalCreditedPaise", "totalDebitedPaise", "walletFrozen", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Immutable double-entry ledger line item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["TOPUP", "DEBIT", "REFUND", "ADJUSTMENT", "COMMISSION"] },
+        "amountPaise": { "type": "integer" },
+        "openingBalancePaise": { "type": "integer" },
+        "closingBalancePaise": { "type": "integer" },
+        "referenceTxnId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "note": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "entryType", "amountPaise", "openingBalancePaise", "closingBalancePaise", "referenceTxnId", "idempotencyKey", "note", "createdBy", "createdAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Mobile recharge, DTH, FASTag, or BBPS utility bill transaction record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "serviceCategory": { "type": "string", "enum": ["MOBILE_PREPAID", "MOBILE_POSTPAID", "DTH", "FASTAG", "ELECTRICITY_BBPS", "UTILITY_BILL"] },
+        "operatorName": { "type": "string" },
+        "circleOrBoard": { "type": "string" },
+        "consumerNumber": { "type": "string" },
+        "consumerName": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "feePaise": { "type": "integer" },
+        "commissionPaise": { "type": "integer" },
+        "netDebitPaise": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED", "REFUNDED"] },
+        "operatorRefId": { "type": "string" },
+        "bbpsRefId": { "type": "string" },
+        "gatewayMode": { "type": "string", "enum": ["SANDBOX", "LIVE_HTTPS"] },
+        "failureReason": { "type": "string" },
+        "billDueDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "idempotencyKey", "serviceCategory", "operatorName", "circleOrBoard", "consumerNumber", "consumerName", "amountPaise", "feePaise", "commissionPaise", "netDebitPaise", "status", "operatorRefId", "bbpsRefId", "gatewayMode", "createdAt", "updatedAt"]
+    },
+    "TopupRequest": {
+      "title": "TopupRequest",
+      "description": "Wallet load request queued for Owner approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "utrReference": { "type": "string" },
+        "paymentMode": { "type": "string", "enum": ["UPI", "IMPS", "NEFT", "OWNER_DIRECT"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string" },
+        "reviewNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "amountPaise", "utrReference", "paymentMode", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and financial audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "deviceInfo": { "type": "string" },
+        "ipLabel": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetId", "summary", "deviceInfo", "ipLabel", "severity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Super Admin registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated operator and owner profiles."
+    },
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/SecurityConfig" },
+      "description": "System-wide security and gateway mode configuration."
+    },
+    "/owner_secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/OwnerVaultSecrets" },
+      "description": "Owner-only salted PIN hash, TOTP secret, and live gateway endpoints."
+    },
+    "/commission_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/CommissionRule" },
+      "description": "Service category commission and fee rules."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Per-user atomic ledger wallet."
+    },
+    "/ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Immutable double-entry ledger entries."
+    },
+    "/transactions/{txnId}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Recharge and BBPS bill payment transactions."
+    },
+    "/topup_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/TopupRequest" },
+      "description": "Wallet load requests pending owner approval."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and transaction audit logs."
+    }
+  }
+}

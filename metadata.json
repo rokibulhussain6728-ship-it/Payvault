@@ -1,0 +1,6 @@
+{
+  "name": "PayVault",
+  "description": "Owner-controlled mobile recharge, BBPS utility bill payment, atomic ledger wallet, and security command center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

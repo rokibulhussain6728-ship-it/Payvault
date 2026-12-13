@@ -1,0 +1,376 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        (('email' in request.auth.token) && ('email_verified' in request.auth.token) &&
+         request.auth.token.email == 'rokibulhussain6728@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function securityConfigExists() {
+      return exists(/databases/$(database)/documents/system_config/security);
+    }
+
+    function isKillSwitchActive() {
+      return securityConfigExists() &&
+        get(/databases/$(database)/documents/system_config/security).data.killSwitchActive == true;
+    }
+
+    function isOwnerOnlyMode() {
+      return securityConfigExists() &&
+        get(/databases/$(database)/documents/system_config/security).data.ownerOnlyMode == true;
+    }
+
+    function canUserTransact(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.canTransact == true &&
+        get(/databases/$(database)/documents/users/$(uid)).data.accountLocked == false;
+    }
+
+    // --- Validation Helpers ---
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role == 'SUPER_ADMIN' &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['OWNER', 'STAFF', 'AGENT'] &&
+        data.canTransact is bool &&
+        data.accountLocked is bool &&
+        data.boundDeviceId is string && data.boundDeviceId.size() <= 128 &&
+        data.boundDeviceName is string && data.boundDeviceName.size() <= 128 &&
+        data.lastIpLabel is string && data.lastIpLabel.size() <= 64 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSecurityConfig(data) {
+      return data.configType == 'SECURITY' &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 200 &&
+        data.killSwitchActive is bool &&
+        data.apiGatewayPaused is bool &&
+        data.ownerOnlyMode is bool &&
+        data.requireTwoFactor is bool &&
+        data.highValueThresholdPaise is int && data.highValueThresholdPaise >= 100 && data.highValueThresholdPaise <= 100000000 &&
+        data.rateLimitPerMinute is int && data.rateLimitPerMinute >= 1 && data.rateLimitPerMinute <= 600 &&
+        data.ipWhitelist is list && data.ipWhitelist.size() <= 20 &&
+        (data.ipWhitelist.size() == 0 || data.ipWhitelist[0] is string) &&
+        data.gatewayMode in ['SANDBOX', 'LIVE_HTTPS'] &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOwnerVaultSecrets(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.pinSalt is string && data.pinSalt.size() <= 128 &&
+        data.pinHash is string && data.pinHash.size() <= 256 &&
+        data.totpBase32 is string && data.totpBase32.size() <= 128 &&
+        data.liveGatewayUrl is string && data.liveGatewayUrl.size() <= 300 &&
+        data.webhookCallbackUrl is string && data.webhookCallbackUrl.size() <= 300 &&
+        data.gatewayProviderName is string && data.gatewayProviderName.size() <= 100 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommissionRule(data) {
+      return data.serviceCategory in ['MOBILE_PREPAID', 'MOBILE_POSTPAID', 'DTH', 'FASTAG', 'ELECTRICITY_BBPS', 'UTILITY_BILL'] &&
+        (data.commissionPercent is float || data.commissionPercent is int) &&
+        data.commissionPercent >= 0 && data.commissionPercent <= 15 &&
+        data.flatFeePaise is int && data.flatFeePaise >= 0 && data.flatFeePaise <= 100000 &&
+        data.minAmountPaise is int && data.minAmountPaise >= 100 &&
+        data.maxAmountPaise is int && data.maxAmountPaise >= data.minAmountPaise && data.maxAmountPaise <= 50000000 &&
+        data.active is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWallet(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.balancePaise is int && data.balancePaise >= 0 && data.balancePaise <= 1000000000 &&
+        data.totalCreditedPaise is int && data.totalCreditedPaise >= 0 &&
+        data.totalDebitedPaise is int && data.totalDebitedPaise >= 0 &&
+        data.walletFrozen is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.entryType in ['TOPUP', 'DEBIT', 'REFUND', 'ADJUSTMENT', 'COMMISSION'] &&
+        data.amountPaise is int && data.amountPaise > 0 && data.amountPaise <= 1000000000 &&
+        data.openingBalancePaise is int && data.openingBalancePaise >= 0 &&
+        data.closingBalancePaise is int && data.closingBalancePaise >= 0 &&
+        data.referenceTxnId is string && data.referenceTxnId.size() <= 128 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 128 &&
+        data.note is string && data.note.size() <= 300 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 128 &&
+        data.serviceCategory in ['MOBILE_PREPAID', 'MOBILE_POSTPAID', 'DTH', 'FASTAG', 'ELECTRICITY_BBPS', 'UTILITY_BILL'] &&
+        data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 100 &&
+        data.circleOrBoard is string && data.circleOrBoard.size() <= 120 &&
+        data.consumerNumber is string && data.consumerNumber.size() >= 3 && data.consumerNumber.size() <= 64 &&
+        data.consumerName is string && data.consumerName.size() <= 120 &&
+        data.amountPaise is int && data.amountPaise >= 100 && data.amountPaise <= 50000000 &&
+        data.feePaise is int && data.feePaise >= 0 && data.feePaise <= 1000000 &&
+        data.commissionPaise is int && data.commissionPaise >= 0 && data.commissionPaise <= 5000000 &&
+        data.netDebitPaise is int && data.netDebitPaise > 0 && data.netDebitPaise <= 51000000 &&
+        data.status in ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'] &&
+        data.operatorRefId is string && data.operatorRefId.size() <= 128 &&
+        data.bbpsRefId is string && data.bbpsRefId.size() <= 128 &&
+        data.gatewayMode in ['SANDBOX', 'LIVE_HTTPS'] &&
+        (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 300)) &&
+        (!('billDueDate' in data) || data.billDueDate == null || (data.billDueDate is string && data.billDueDate.size() <= 64)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTopupRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200 &&
+        data.amountPaise is int && data.amountPaise >= 100 && data.amountPaise <= 100000000 &&
+        data.utrReference is string && data.utrReference.size() >= 4 && data.utrReference.size() <= 80 &&
+        data.paymentMode in ['UPI', 'IMPS', 'NEFT', 'OWNER_DIRECT'] &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 300)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 200 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
+        data.deviceInfo is string && data.deviceInfo.size() <= 160 &&
+        data.ipLabel is string && data.ipLabel.size() <= 64 &&
+        data.severity in ['INFO', 'WARNING', 'CRITICAL'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection Match Blocks ---
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if isSignedIn() && isValidId(adminId) && isValidAdminRecord(incoming()) && isSuperAdmin();
+      allow delete: if isValidId(adminId) && isSuperAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'canTransact', 'accountLocked', 'boundDeviceId', 'boundDeviceName', 'lastIpLabel', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'canTransact', 'accountLocked', 'boundDeviceId', 'boundDeviceName', 'lastIpLabel', 'createdAt', 'updatedAt']) &&
+        (
+          isSuperAdmin() ||
+          (isOwner(userId) && incoming().role == 'AGENT' && incoming().canTransact == false && incoming().accountLocked == false)
+        );
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'canTransact', 'accountLocked', 'boundDeviceId', 'boundDeviceName', 'lastIpLabel', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'boundDeviceId', 'boundDeviceName', 'lastIpLabel', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /system_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn() &&
+        configId == 'security' &&
+        isValidSecurityConfig(incoming()) &&
+        incoming().keys().hasAll(['configType', 'ownerEmail', 'killSwitchActive', 'apiGatewayPaused', 'ownerOnlyMode', 'requireTwoFactor', 'highValueThresholdPaise', 'rateLimitPerMinute', 'ipWhitelist', 'gatewayMode', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['configType', 'ownerEmail', 'killSwitchActive', 'apiGatewayPaused', 'ownerOnlyMode', 'requireTwoFactor', 'highValueThresholdPaise', 'rateLimitPerMinute', 'ipWhitelist', 'gatewayMode', 'updatedBy', 'updatedAt']) &&
+        isSuperAdmin();
+      allow update: if isSignedIn() &&
+        configId == 'security' &&
+        isValidSecurityConfig(incoming()) &&
+        incoming().configType == existing().configType &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ownerEmail', 'killSwitchActive', 'apiGatewayPaused', 'ownerOnlyMode', 'requireTwoFactor', 'highValueThresholdPaise', 'rateLimitPerMinute', 'ipWhitelist', 'gatewayMode', 'updatedBy', 'updatedAt']) &&
+        isSuperAdmin();
+      allow delete: if false;
+    }
+
+    match /owner_secrets/{secretId} {
+      allow get, list: if isSuperAdmin();
+      allow create, update: if isSignedIn() &&
+        secretId == 'vault' &&
+        isValidOwnerVaultSecrets(incoming()) &&
+        incoming().keys().hasAll(['ownerUid', 'pinSalt', 'pinHash', 'totpBase32', 'liveGatewayUrl', 'webhookCallbackUrl', 'gatewayProviderName', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'pinSalt', 'pinHash', 'totpBase32', 'liveGatewayUrl', 'webhookCallbackUrl', 'gatewayProviderName', 'updatedAt']) &&
+        isSuperAdmin();
+      allow delete: if false;
+    }
+
+    match /commission_rules/{ruleId} {
+      allow get: if isValidId(ruleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+        isValidId(ruleId) &&
+        isValidCommissionRule(incoming()) &&
+        incoming().keys().hasAll(['serviceCategory', 'commissionPercent', 'flatFeePaise', 'minAmountPaise', 'maxAmountPaise', 'active', 'updatedAt']) &&
+        incoming().keys().hasOnly(['serviceCategory', 'commissionPercent', 'flatFeePaise', 'minAmountPaise', 'maxAmountPaise', 'active', 'updatedAt']) &&
+        isSuperAdmin();
+      allow delete: if isValidId(ruleId) && isSuperAdmin();
+    }
+
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'balancePaise', 'totalCreditedPaise', 'totalDebitedPaise', 'walletFrozen', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'balancePaise', 'totalCreditedPaise', 'totalDebitedPaise', 'walletFrozen', 'updatedAt']) &&
+        (
+          isSuperAdmin() ||
+          (isOwner(userId) && incoming().balancePaise == 0 && incoming().totalCreditedPaise == 0 && incoming().totalDebitedPaise == 0 && incoming().walletFrozen == false)
+        );
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['balancePaise', 'totalCreditedPaise', 'totalDebitedPaise', 'walletFrozen', 'updatedAt']) &&
+        (
+          isSuperAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().walletFrozen == false &&
+            incoming().walletFrozen == false &&
+            incoming().totalCreditedPaise == existing().totalCreditedPaise &&
+            incoming().balancePaise < existing().balancePaise &&
+            (existing().balancePaise - incoming().balancePaise) == (incoming().totalDebitedPaise - existing().totalDebitedPaise) &&
+            !isKillSwitchActive() &&
+            !isOwnerOnlyMode() &&
+            canUserTransact(request.auth.uid)
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /ledger_entries/{entryId} {
+      allow get: if isValidId(entryId) && (isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(entryId) &&
+        isValidLedgerEntry(incoming()) &&
+        incoming().keys().hasAll(['userId', 'entryType', 'amountPaise', 'openingBalancePaise', 'closingBalancePaise', 'referenceTxnId', 'idempotencyKey', 'note', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'entryType', 'amountPaise', 'openingBalancePaise', 'closingBalancePaise', 'referenceTxnId', 'idempotencyKey', 'note', 'createdBy', 'createdAt']) &&
+        (
+          isSuperAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().createdBy == request.auth.uid && incoming().entryType == 'DEBIT' && !isKillSwitchActive())
+        );
+      allow update, delete: if false;
+    }
+
+    match /transactions/{txnId} {
+      allow get: if isValidId(txnId) && (isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(txnId) &&
+        isValidTransaction(incoming()) &&
+        incoming().keys().hasAll(['userId', 'idempotencyKey', 'serviceCategory', 'operatorName', 'circleOrBoard', 'consumerNumber', 'consumerName', 'amountPaise', 'feePaise', 'commissionPaise', 'netDebitPaise', 'status', 'operatorRefId', 'bbpsRefId', 'gatewayMode', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'idempotencyKey', 'serviceCategory', 'operatorName', 'circleOrBoard', 'consumerNumber', 'consumerName', 'amountPaise', 'feePaise', 'commissionPaise', 'netDebitPaise', 'status', 'operatorRefId', 'bbpsRefId', 'gatewayMode', 'failureReason', 'billDueDate', 'createdAt', 'updatedAt']) &&
+        !isKillSwitchActive() &&
+        (
+          isSuperAdmin() ||
+          (incoming().userId == request.auth.uid && !isOwnerOnlyMode() && canUserTransact(request.auth.uid))
+        );
+      allow update: if isSignedIn() &&
+        isValidId(txnId) &&
+        isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().amountPaise == existing().amountPaise &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'operatorRefId', 'bbpsRefId', 'failureReason', 'updatedAt']) &&
+        (
+          (isSuperAdmin() && existing().status != 'REFUNDED') ||
+          (isOwner(existing().userId) && existing().status == 'PENDING' && incoming().status in ['SUCCESS', 'FAILED'])
+        );
+      allow delete: if false;
+    }
+
+    match /topup_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidTopupRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'amountPaise', 'utrReference', 'paymentMode', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'amountPaise', 'utrReference', 'paymentMode', 'status', 'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidTopupRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().amountPaise == existing().amountPaise &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'PENDING' &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'updatedAt']) &&
+        isSuperAdmin();
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || (isSignedIn() && existing().actorUid == request.auth.uid));
+      allow list: if isSuperAdmin() || (isSignedIn() && existing().actorUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'deviceInfo', 'ipLabel', 'severity', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'deviceInfo', 'ipLabel', 'severity', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}

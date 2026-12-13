@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">PayVault</string>
+    <string name="app_tagline">Owner-Controlled Recharge &amp; BBPS Command Center</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="kill_switch_banner">EMERGENCY LOCK ACTIVE — All Transactions Frozen by Owner</string>
+    <string name="gateway_paused_banner">API GATEWAY PAUSED — Outbound Calls Halted by Owner</string>
+    <string name="owner_only_banner">OWNER-FIRST MODE — Only Approved Operators May Transact</string>
+</resources>
